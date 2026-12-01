@@ -1,0 +1,346 @@
+{
+  "name": "Chatbot Telegram - Clima (OpenWeather)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "5672f2bc-2b62-4432-be66-eb909336f909",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "06764ddf-9bd1-427d-8993-8e63afb7217b",
+      "notes": "Recebe as mensagens de texto enviadas ao bot. Credencial: Telegram API (TELEGRAM_BOT_TOKEN)."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0d0124b0-c822-4b9e-929d-fa178a467a48",
+              "name": "queue",
+              "value": "={{ (function(t){ const p = t.split(/\\s*,\\s*|\\s+-\\s+|\\s*\\/\\s*/).filter(Boolean); return p.length ? p[0].trim() + ',br' : ''; })((($json.message && $json.message.text) || '').trim().replace(/\\s+/g, ' ').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()) }}",
+              "type": "string"
+            },
+            {
+              "id": "bd1c24fe-1fd6-4b7b-be36-1deb040fea04",
+              "name": "uf",
+              "value": "={{ (function(t){ const p = t.split(/\\s*,\\s*|\\s+-\\s+|\\s*\\/\\s*/).filter(Boolean); return (p[1] && p[1].length === 2) ? p[1].toUpperCase() : ''; })((($json.message && $json.message.text) || '').trim().replace(/\\s+/g, ' ').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()) }}",
+              "type": "string"
+            },
+            {
+              "id": "915e0575-f0ad-4954-80ad-872021fb95a8",
+              "name": "mensagem_original",
+              "value": "={{ (($json.message && $json.message.text) || '').trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "c2448bda-6e74-4223-b945-43e2714d0d36",
+              "name": "chat_id",
+              "value": "={{ $json.message.chat.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9596bff2-510e-4205-ae56-d384a8c394f9",
+      "name": "Capturar e formatar entrada",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "notes": "Cria a variável queue: remove espaços extras e acentos, deixa em minúsculas e monta 'cidade,br' (padrão q da OpenWeather)."
+    },
+    {
+      "parameters": {
+        "url": "https://api.openweathermap.org/data/2.5/weather",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ $json.queue }}"
+            },
+            {
+              "name": "queue",
+              "value": "={{ $json.queue }}"
+            },
+            {
+              "name": "units",
+              "value": "metric"
+            },
+            {
+              "name": "lang",
+              "value": "pt_br"
+            },
+            {
+              "name": "appid",
+              "value": "={{ $env.OPENWEATHER_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "d730e275-f035-4bf1-b6be-85e16bdf2225",
+      "name": "OpenWeather - Clima atual",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "notes": "A OpenWeather lê a cidade no parâmetro q. O parâmetro queue é enviado também, com o mesmo valor, para seguir o enunciado (a API ignora parâmetros extras)."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "034408f0-9cd6-4b37-99b7-3742d0bc90a7",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "b54f0401-4f07-424b-8d2e-71304d7cd753",
+              "leftValue": "={{ typeof ($json.body && $json.body.main && $json.body.main.temp) === 'number' && !!$json.body.name }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "bfac0776-96e1-4e07-a6e4-13c8698059b3",
+      "name": "Resposta válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "notes": "Verdadeiro: status 200 e campos main.temp e name presentes. Falso: cidade não encontrada ou resposta inválida."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Fallback determinístico: gera a mensagem final sem depender de IA.\nconst body = $json.body || {};\nconst temperatura = Math.round(Number(body.main.temp));\nconst cidade = body.name || $('Capturar e formatar entrada').item.json.mensagem_original;\nconst descricao = (body.weather && body.weather[0] && body.weather[0].description) || '';\n\nconst message = `🌤️ A temperatura em ${cidade} é de ${temperatura}°C.`;\n\nreturn {\n  json: {\n    message,\n    ok: true,\n    cidade,\n    temperatura,\n    descricao,\n  },\n};\n"
+      },
+      "id": "41b78bd9-1b1d-4197-9de0-35bc17eec155",
+      "name": "Mensagem determinística (fallback)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        180
+      ],
+      "notes": "Extrai a temperatura, arredonda e monta a mensagem final de forma determinística."
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.0-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.0-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Reescreva a mensagem abaixo de forma natural e amigável, em português do Brasil, em uma única frase curta. Mantenha exatamente o nome da cidade e a temperatura. Responda somente em JSON no formato {\"message\":\"...\",\"ok\":true}.\n\nMensagem: {{ $json.message }}\nCondição do tempo: {{ $json.descricao }}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "e1f3c6a2-7b84-4c0e-9d51-2a6f8b3c9d10",
+      "name": "Google Gemini (opcional)",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        180
+      ],
+      "disabled": true,
+      "onError": "continueRegularOutput",
+      "notes": "OPCIONAL e desativado por padrão. Para ativar: crie a credencial Google Gemini (PaLM) API e reative o nó. Sem ele, a mensagem do fallback é usada."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Usa a mensagem do Gemini quando ele estiver ativo e responder corretamente.\n// Caso contrário (nó desativado, sem credenciais ou erro), usa o fallback determinístico.\nconst base = $('Mensagem determinística (fallback)').item.json;\nconst fallback = base.message;\nconst j = $json || {};\n\nfunction extrairTexto(obj) {\n  if (!obj) return null;\n  if (obj.content && obj.content.parts && obj.content.parts[0]) return obj.content.parts[0].text;\n  if (obj.message && obj.message.content) {\n    const c = obj.message.content;\n    if (typeof c === 'string') return c;\n    if (c.parts && c.parts[0]) return c.parts[0].text;\n    if (c.message) return JSON.stringify(c);\n  }\n  if (typeof obj.text === 'string') return obj.text;\n  if (typeof obj.output === 'string') return obj.output;\n  return null;\n}\n\nlet message = fallback;\nlet fonte = 'fallback';\n\nconst texto = extrairTexto(j);\nif (texto && !j.error) {\n  let candidata = texto;\n  try {\n    const limpo = String(texto).replace(/```json|```/g, '').trim();\n    const parsed = JSON.parse(limpo);\n    if (parsed && typeof parsed.message === 'string') candidata = parsed.message;\n  } catch (e) { /* texto simples */ }\n\n  candidata = String(candidata).trim();\n  // Validação: a resposta da IA precisa conter a temperatura correta\n  if (candidata && candidata.length <= 300 && candidata.includes(String(base.temperatura))) {\n    message = candidata;\n    fonte = 'gemini';\n  }\n}\n\nreturn { json: { message, ok: true, fonte } };\n"
+      },
+      "id": "a7c2d9e4-3f51-4b6a-8e02-6d9b1c4f7e23",
+      "name": "Definir mensagem final",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        180
+      ],
+      "notes": "Escolhe a mensagem do Gemini (se válida) ou a do fallback."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "f4b8e1c3-9a26-4d7f-b053-8c1e2a6d4f90",
+      "name": "Enviar temperatura",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1560,
+        180
+      ],
+      "webhookId": "c9d2a7e5-1b34-4f86-a0e9-5d7c3b2f8e14"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "❌ Cidade não encontrada. Use o formato Cidade,UF,BR (ex.: São Paulo,SP,BR).",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "2d6e9f1a-4c73-4b58-9e20-7a3f5c8d1b46",
+      "name": "Enviar mensagem de erro",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        900,
+        420
+      ],
+      "webhookId": "8e1b4c7d-2f95-4a36-b8d0-3c6e9a1f5d27"
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Capturar e formatar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capturar e formatar entrada": {
+      "main": [
+        [
+          {
+            "node": "OpenWeather - Clima atual",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenWeather - Clima atual": {
+      "main": [
+        [
+          {
+            "node": "Resposta válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resposta válida?": {
+      "main": [
+        [
+          {
+            "node": "Mensagem determinística (fallback)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar mensagem de erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensagem determinística (fallback)": {
+      "main": [
+        [
+          {
+            "node": "Google Gemini (opcional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini (opcional)": {
+      "main": [
+        [
+          {
+            "node": "Definir mensagem final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Definir mensagem final": {
+      "main": [
+        [
+          {
+            "node": "Enviar temperatura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
